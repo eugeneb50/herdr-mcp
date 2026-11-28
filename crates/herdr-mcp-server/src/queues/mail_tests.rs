@@ -1065,7 +1065,7 @@ async fn turn_end_without_reply_gets_one_reminder() {
     elapsed(1).await;
     f.step(&postman, Step::Reminded).await;
 
-    let command = reply_command(&capsule, &capsule_config(&f.server), Some(&delivery));
+    let command = reply_command(&capsule, &capsule_config(&f.server), &delivery);
     assert!(lock(&herdr.calls).iter().any(|call| matches!(
         call,
         Call::Prompt(pane, text)
