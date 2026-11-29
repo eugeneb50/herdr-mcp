@@ -132,11 +132,15 @@ impl Runs {
 
 /// The scope key holding [`RunRecord::pass`].
 const PASS_VAR: &str = "run.pass";
+/// The scope key holding the run's id: names that must stay the same when
+/// a run is resumed (a mail batch) are built from it.
+const ID_VAR: &str = "run.id";
 
 /// A run's record: its header with every event applied.
 pub fn fold(header: RunHeader, events: &[RunEvent]) -> RunRecord {
     let mut variables = header.seed;
     variables.insert(PASS_VAR.to_string(), 1.into());
+    variables.insert(ID_VAR.to_string(), header.id.to_string().into());
     let mut run = RunRecord {
         id: header.id,
         recipe_id: header.recipe_id,
