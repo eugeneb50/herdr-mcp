@@ -100,6 +100,14 @@ enum Commands {
         #[arg(long)]
         send: bool,
     },
+    /// Run a reply check against a report, as a reply would: prints its
+    /// output and exits 0 passed, 1 findings, 2 did not run.
+    Check {
+        /// A shell command or a built-in `capsule:check <kind> --flag value ...`.
+        check: String,
+        #[arg(long)]
+        report: Option<std::path::PathBuf>,
+    },
     Verify {
         #[arg(value_name = "ref")]
         reference: String,
@@ -572,6 +580,17 @@ fn real_main() -> AppResult<()> {
         Commands::Rollup { to, task, send } => {
             let mut store = Store::open(&cfg.queue_db).context("open queue store")?;
             rollup_cmd(&mut store, &cfg, &to, &task, send)?;
+        }
+        Commands::Check { check, report } => {
+            let (exit, output) =
+                herdr_capsule::run_any(&check, report.as_deref(), cfg.check_timeout)?;
+            print!("{output}");
+            let outcome = herdr_capsule::Outcome::of_exit(exit);
+            std::process::exit(match outcome {
+                herdr_capsule::Outcome::Passed => 0,
+                herdr_capsule::Outcome::Findings => 1,
+                herdr_capsule::Outcome::Invalid => 2,
+            });
         }
         Commands::Verify { reference, to } => {
             let mut store = Store::open(&cfg.queue_db).context("open queue store")?;

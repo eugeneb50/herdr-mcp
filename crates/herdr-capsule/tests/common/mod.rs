@@ -172,7 +172,7 @@ impl Fixture {
         }
     }
 
-    fn cid(out: &Output) -> String {
+    pub fn cid(out: &Output) -> String {
         stdout(out)
             .split_whitespace()
             .nth(1)

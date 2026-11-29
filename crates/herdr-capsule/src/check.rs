@@ -10,13 +10,14 @@ use std::{
     fs::{self, File},
     io::{self, Read, Seek},
     os::unix::process::CommandExt,
+    path::Path,
     process::Command,
     thread,
     time::{Duration, Instant},
 };
 const DECISIVE: &str =
     "error,fail,panic,warning,assert,expected,exception,denied,not found,check timed out";
-fn shlex_split(s: &str) -> Vec<String> {
+pub(crate) fn shlex_split(s: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut current = String::new();
     let mut open = false;
@@ -113,6 +114,14 @@ fn read_capture(mut file: File) -> io::Result<Vec<u8>> {
     Ok(output)
 }
 
+/// Run a reply check: a built-in (`capsule:check ...`, read against
+/// `report`) or a shell command.
+pub fn run_any(cmd: &str, report: Option<&Path>, timeout: Duration) -> Result<(i32, String)> {
+    if crate::builtin::is_builtin(cmd) {
+        return Ok(crate::builtin::run(cmd, report, timeout));
+    }
+    run_check(cmd, timeout)
+}
 pub fn run_check(cmd: &str, timeout: Duration) -> Result<(i32, String)> {
     // Files keep output draining independent of child pipe ownership.
     let stdout = tempfile::tempfile()?;

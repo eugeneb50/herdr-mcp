@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod builtin;
 pub mod capsule;
 mod check;
 mod config;
@@ -10,7 +11,7 @@ pub use capsule::{
     Artifact, Capsule, Check, KINDS, Outcome, Rollup, SKINS, STATUSES, artifact, no_control_chars,
     normalize_summary, report_path_parts,
 };
-pub use check::{check_files, decisive, reply_check_of, run_check};
+pub use check::{check_files, decisive, reply_check_of, run_any, run_check};
 pub use config::CapsuleConfig;
 pub use format::{card, delivery_text, head, line, pack_summary, report_path, shlex_quote};
 pub use id::{capsule_id, confusable, mint, syllables};
