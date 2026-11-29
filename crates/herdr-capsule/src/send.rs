@@ -25,6 +25,10 @@ pub struct SendSpec {
     pub rollup: Option<String>,
     pub reply_to: Option<String>,
     pub reply_check: Option<String>,
+    /// For a task: the batch it joins.
+    pub batch: Option<String>,
+    /// For a task: the task capsule it redoes.
+    pub redo_of: Option<String>,
 }
 
 /// A sent capsule and what could not be done on the side (no trigger event).
@@ -251,7 +255,12 @@ pub fn send(spec: SendSpec, cfg: &CapsuleConfig) -> Result<Sent> {
             spec.status
         )));
     }
-    if spec.status != "task" && (spec.reply_check.is_some() || spec.reply_to.is_some()) {
+    if spec.status != "task"
+        && (spec.reply_check.is_some()
+            || spec.reply_to.is_some()
+            || spec.batch.is_some()
+            || spec.redo_of.is_some())
+    {
         return Err(fail("--reply-to/--reply-check are for --status task"));
     }
     let mut roll = None;
@@ -358,6 +367,8 @@ pub fn send(spec: SendSpec, cfg: &CapsuleConfig) -> Result<Sent> {
             cap.reply_check = Some(rc.clone());
             cap.reply_check_files = Some(check_files(rc)?);
         }
+        cap.batch = spec.batch.clone();
+        cap.redo_of = spec.redo_of.clone();
     }
     cap.rollup = roll;
     cap.check = check_record;

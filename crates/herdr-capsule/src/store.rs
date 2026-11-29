@@ -66,6 +66,17 @@ impl Store {
         names.sort();
         Ok(names)
     }
+    /// The mailbox items of batch `batch`, oldest first, with their events.
+    pub fn batch_items(
+        &mut self,
+        batch: &str,
+    ) -> Result<Vec<(Item, Vec<herdr_queue::QueueEvent>)>> {
+        Ok(self.q.mail_items_where("batch", batch)?)
+    }
+    /// Record `kind` on queue item `item_id`'s history.
+    pub fn note(&mut self, item_id: &str, kind: &str, data: &serde_json::Value) -> Result<()> {
+        Ok(self.q.note(item_id, kind, Some(data), now_ms())?)
+    }
     /// The reply already accepted for delivery `delivery` of task `re`.
     pub fn find_reply(&self, re: &str, delivery: &str) -> Result<Option<Item>> {
         Ok(self.q.find_reply(re, delivery)?)

@@ -157,6 +157,7 @@ impl SendArgs {
             rollup: self.rollup,
             reply_to: self.reply_to,
             reply_check: self.reply_check,
+            ..SendSpec::default()
         }
     }
 }
