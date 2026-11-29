@@ -305,8 +305,12 @@ pub fn send(spec: SendSpec, cfg: &CapsuleConfig) -> Result<Sent> {
     if let Some(cmd) = check_cmd {
         let (exit, output) = run_check(&cmd, cfg.check_timeout)?;
         let why = decisive(&output.lines().map(str::to_string).collect::<Vec<_>>());
-        if exit != 0 && spec.status == "done" {
-            return Err(Error::CheckFailed { exit, why });
+        if spec.status == "done" {
+            match crate::Outcome::of_exit(exit) {
+                crate::Outcome::Passed => {}
+                crate::Outcome::Findings => return Err(Error::CheckFailed { exit, why }),
+                crate::Outcome::Invalid => return Err(Error::CheckInvalid { exit, why }),
+            }
         }
         check_record = Some(Check {
             cmd: cmd.clone(),

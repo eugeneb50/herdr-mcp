@@ -7,7 +7,7 @@ pub mod id;
 mod send;
 pub mod store;
 pub use capsule::{
-    Artifact, Capsule, Check, KINDS, Rollup, SKINS, STATUSES, artifact, no_control_chars,
+    Artifact, Capsule, Check, KINDS, Outcome, Rollup, SKINS, STATUSES, artifact, no_control_chars,
     normalize_summary, report_path_parts,
 };
 pub use check::{check_files, decisive, reply_check_of, run_check};
@@ -30,6 +30,12 @@ pub enum Error {
     /// A `done` whose check failed; `why` holds its decisive output lines.
     #[error("capsule: check failed (exit {exit}); fix it, or send --status fail/block")]
     CheckFailed { exit: i32, why: Vec<String> },
+    /// A `done` whose check did not run to a verdict (timeout, missing
+    /// command, signal): not a finding about the work.
+    #[error(
+        "capsule: check did not run (exit {exit}); this is not a verdict on your work: send --status block and say why"
+    )]
+    CheckInvalid { exit: i32, why: Vec<String> },
 }
 pub type Result<T> = std::result::Result<T, Error>;
 pub fn fail(msg: impl Into<String>) -> Error {

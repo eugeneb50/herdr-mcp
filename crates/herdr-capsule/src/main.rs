@@ -184,7 +184,9 @@ fn send_impl(
             Ok(line(&sent.capsule, skin, g))
         }
         Err(e) => {
-            if let herdr_capsule::Error::CheckFailed { why, .. } = &e {
+            if let herdr_capsule::Error::CheckFailed { why, .. }
+            | herdr_capsule::Error::CheckInvalid { why, .. } = &e
+            {
                 for w in why {
                     eprintln!("{w}");
                 }

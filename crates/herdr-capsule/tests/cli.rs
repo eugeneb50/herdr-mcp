@@ -869,7 +869,7 @@ fn timed_out_check_refuses_done_but_allows_fail() {
     let error = stderr(&done);
     assert!(error.contains("warning: check started"), "{error}");
     assert!(error.contains("check timed out after 1 s"), "{error}");
-    assert!(error.contains("check failed (exit 124)"), "{error}");
+    assert!(error.contains("check did not run (exit 124)"), "{error}");
     assert!(f.items("lead", None).is_empty());
 
     let failure = f
@@ -986,4 +986,28 @@ fn watch_names_an_item_that_is_not_a_capsule_instead_of_dropping_it() {
         "{}",
         stdout(&out)
     );
+}
+
+/// A check that finds problems and a check that could not run are refused
+/// with different words: only the first is a verdict on the work.
+#[test]
+fn findings_and_an_unrunnable_check_are_told_apart() {
+    for (script, expect) in [
+        ("echo 'missing: A2'; exit 1\n", "check failed (exit 1)"),
+        (
+            "no-such-checker-xyz --strict\n",
+            "check did not run (exit 127)",
+        ),
+    ] {
+        let f = Fixture::new();
+        let (cid, _) = f.task_with_check(script);
+        mark_delivered(&f, "builder", "d-1", "w1:p1");
+        let report = f.work.join("t1").join(format!("{cid}-report.md"));
+        fs::create_dir_all(report.parent().unwrap()).unwrap();
+        fs::write(&report, "report\n").unwrap();
+        let out = f.run(&["reply", &format!("{cid}@d-1"), "done", "finished"], &[]);
+        assert!(!out.status.success(), "{script}");
+        assert!(stderr(&out).contains(expect), "{script}: {}", stderr(&out));
+        assert!(f.items("lead", None).is_empty(), "{script}");
+    }
 }
