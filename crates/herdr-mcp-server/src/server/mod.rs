@@ -231,6 +231,38 @@ impl HerdrMcpServer {
         queue_result(self.queues.mail_stats(self, query).await)
     }
 
+    #[tool(meta = category("Queues"), description = "Send capsule tasks as one batch (explicit tasks, and/or one per row of a verified plan with plan_from + allow). Replies go to the batch's pull-only inbox. A task name the batch already has is skipped, so sending again never sends twice. Returns {batch, sent, skipped, not_listed}; not_listed recipients are not delivered until added to mail.labels.")]
+    async fn mail_send(
+        &self,
+        Parameters(req): Parameters<herdr_mcp_api::mail::MailSendRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        queue_result(self.queues.mail_send(self, req).await)
+    }
+
+    #[tool(meta = category("Queues"), description = "Wait until no task of a batch is still waiting for its reply (or timeout_ms), then return counts only: {total, waiting, replied, expired, verified, rejected, settled}.")]
+    async fn mail_wait(
+        &self,
+        Parameters(query): Parameters<herdr_mcp_api::mail::MailBatchQuery>,
+    ) -> Result<CallToolResult, McpError> {
+        queue_result(self.queues.mail_wait(self, query).await)
+    }
+
+    #[tool(meta = category("Queues"), description = "Re-run each replied task's pinned reply check here, on the operator's side, and record verified, refuted or invalid on the task (the worker's own pass is only a claim). Returns the new verdicts and the batch's counts; the check output stays in each task's history (mail_item).")]
+    async fn mail_verify(
+        &self,
+        Parameters(query): Parameters<herdr_mcp_api::mail::MailBatchQuery>,
+    ) -> Result<CallToolResult, McpError> {
+        queue_result(self.queues.mail_verify(self, query).await)
+    }
+
+    #[tool(meta = category("Queues"), description = "Re-send every rejected task of a batch (expired, refuted or invalid) to another member, same brief and check, as <task>-r<n> in the same batch.")]
+    async fn mail_redo(
+        &self,
+        Parameters(req): Parameters<herdr_mcp_api::mail::MailRedoRequest>,
+    ) -> Result<CallToolResult, McpError> {
+        queue_result(self.queues.mail_redo(self, req).await)
+    }
+
     #[tool(meta = category("Queues"), description = "Push an item to a collection's queue. Set wait to return the terminal item.")]
     async fn queue_push(
         &self,

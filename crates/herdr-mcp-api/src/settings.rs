@@ -245,6 +245,7 @@ pub const QUEUE_SHUTDOWN_WAIT_MS: &str = "queues.shutdown-wait-ms";
 pub const MAIL_ENABLED: &str = "mail.enabled";
 pub const MAIL_WORK_DIR: &str = "mail.work-dir";
 pub const MAIL_LABELS: &str = "mail.labels";
+pub const MAIL_CHECK_TIMEOUT_MS: &str = "mail.check-timeout-ms";
 pub const MAIL_REPLY_WAIT_MS: &str = "mail.reply-wait-ms";
 pub const MAIL_REMIND_AFTER_MS: &str = "mail.remind-after-ms";
 pub const MAIL_SUBMIT_CONFIRM_MS: &str = "mail.submit-confirm-ms";
@@ -501,6 +502,14 @@ pub const SPECS: &[Spec] = &[
         MAIL_LABELS,
         "mail labels",
         "Pane labels whose mailbox herdr-mcp delivers; others are left to any other postman.",
+    ),
+    ms(
+        MAIL_CHECK_TIMEOUT_MS,
+        "verify check timeout",
+        "How long mail_verify lets one reply check run before it counts as invalid (did not run).",
+        600_000,
+        1_000,
+        3_600_000,
     ),
     ms(
         MAIL_REPLY_WAIT_MS,
