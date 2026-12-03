@@ -67,6 +67,36 @@ pub struct Check {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<Vec<String>>,
 }
+/// What a check's exit says: `0` passed, `1` the work has findings, and
+/// anything else (a timeout's 124, 126/127 for a command that could not run,
+/// a signal) means the check itself did not measure the work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Passed,
+    Findings,
+    Invalid,
+}
+impl Outcome {
+    pub fn of_exit(exit: i32) -> Self {
+        match exit {
+            0 => Self::Passed,
+            1 => Self::Findings,
+            _ => Self::Invalid,
+        }
+    }
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Passed => "passed",
+            Self::Findings => "findings",
+            Self::Invalid => "invalid",
+        }
+    }
+}
+impl Check {
+    pub fn outcome(&self) -> Outcome {
+        Outcome::of_exit(self.exit)
+    }
+}
 impl Capsule {
     pub fn from_value(value: &serde_json::Value) -> Result<Self> {
         serde_json::from_value(value.clone()).map_err(Error::from)
@@ -270,5 +300,18 @@ mod tests {
         assert!(no_control_chars(&bad, &[]).is_err());
         let bad = [("task", "a\u{7}b")];
         assert!(no_control_chars(&bad, &[]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod outcome_tests {
+    use super::Outcome;
+    #[test]
+    fn exit_codes_map_to_three_outcomes() {
+        assert_eq!(Outcome::of_exit(0), Outcome::Passed);
+        assert_eq!(Outcome::of_exit(1), Outcome::Findings);
+        for exit in [2, 124, 126, 127, -1, 137] {
+            assert_eq!(Outcome::of_exit(exit), Outcome::Invalid, "exit {exit}");
+        }
     }
 }
