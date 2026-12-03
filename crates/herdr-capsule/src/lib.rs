@@ -4,6 +4,7 @@ mod check;
 mod config;
 pub mod format;
 pub mod id;
+mod send;
 pub mod store;
 pub use capsule::{
     Artifact, Capsule, Check, KINDS, Rollup, SKINS, STATUSES, artifact, no_control_chars,
@@ -13,6 +14,7 @@ pub use check::{check_files, decisive, reply_check_of, run_check};
 pub use config::CapsuleConfig;
 pub use format::{card, delivery_text, head, line, pack_summary, report_path, shlex_quote};
 pub use id::{capsule_id, confusable, mint, syllables};
+pub use send::{SendSpec, Sent, callsign, queue_name, reply_spec, send};
 use std::path::PathBuf;
 pub use store::Store;
 #[derive(Debug, thiserror::Error)]
@@ -25,6 +27,9 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("capsule: {0}")]
     Json(#[from] serde_json::Error),
+    /// A `done` whose check failed; `why` holds its decisive output lines.
+    #[error("capsule: check failed (exit {exit}); fix it, or send --status fail/block")]
+    CheckFailed { exit: i32, why: Vec<String> },
 }
 pub type Result<T> = std::result::Result<T, Error>;
 pub fn fail(msg: impl Into<String>) -> Error {
