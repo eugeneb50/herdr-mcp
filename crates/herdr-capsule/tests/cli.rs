@@ -1011,3 +1011,94 @@ fn findings_and_an_unrunnable_check_are_told_apart() {
         assert!(f.items("lead", None).is_empty(), "{script}");
     }
 }
+
+/// A task pinned to a built-in check: the reply's own report is read, a
+/// quote that is not on its line is refused, a real one is accepted.
+#[test]
+fn a_builtin_reply_check_reads_the_reply_report() {
+    let f = Fixture::new();
+    let src = f.work.join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("a.rs"),
+        "fn first() {}\nfn quoted_for_the_check() {}\n",
+    )
+    .unwrap();
+    let check = format!(
+        "capsule:check evidence --root {} --min-evidence 1 --min-ideas 1",
+        f.work.display()
+    );
+    let artifact = format!("file={}::brief", f.brief.display());
+    let out = f.cap(&[
+        "send",
+        "--to",
+        "builder",
+        "--task",
+        "t1",
+        "--status",
+        "task",
+        "--summary",
+        "research it",
+        "--artifact",
+        &artifact,
+        "--reply-check",
+        &check,
+    ]);
+    let cid = Fixture::cid(&out);
+    mark_delivered(&f, "builder", "d-1", "w1:p1");
+    let report = f.work.join("t1").join(format!("{cid}-report.md"));
+    fs::create_dir_all(report.parent().unwrap()).unwrap();
+    let token = format!("{cid}@d-1");
+
+    fs::write(
+        &report,
+        "IDEA x\nEVIDENCE src/a.rs:1 \"fn quoted_for_the_check\"\n",
+    )
+    .unwrap();
+    let wrong = f.run(&["reply", &token, "done", "finished"], &[]);
+    assert!(!wrong.status.success());
+    assert!(
+        stderr(&wrong).contains("check failed (exit 1)"),
+        "{}",
+        stderr(&wrong)
+    );
+    assert!(
+        stderr(&wrong).contains("line 1 does not contain"),
+        "{}",
+        stderr(&wrong)
+    );
+
+    fs::write(
+        &report,
+        "IDEA x\nEVIDENCE src/a.rs:2 \"fn quoted_for_the_check\"\n",
+    )
+    .unwrap();
+    let right = f.run(&["reply", &token, "done", "finished"], &[]);
+    assert!(right.status.success(), "{}", stderr(&right));
+    let replies = f.items("lead", None);
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0]["payload"]["check"]["exit"], 0);
+}
+
+/// `capsule check` dry-runs a check: 0 passed, 1 findings, 2 did not run.
+#[test]
+fn capsule_check_exits_by_outcome() {
+    let f = Fixture::new();
+    let report = f.work.join("r.md");
+    fs::write(&report, "TASK a pg-review missing.md\n").unwrap();
+    let r = report.display().to_string();
+    let plan = "capsule:check plan --allow pg-review --min 1";
+    assert_eq!(
+        f.run(&["check", plan, "--report", &r], &[]).status.code(),
+        Some(1)
+    );
+    fs::write(f.work.join("missing.md"), "brief").unwrap();
+    assert_eq!(
+        f.run(&["check", plan, "--report", &r], &[]).status.code(),
+        Some(0)
+    );
+    assert_eq!(
+        f.run(&["check", "capsule:check plan"], &[]).status.code(),
+        Some(2)
+    );
+}
