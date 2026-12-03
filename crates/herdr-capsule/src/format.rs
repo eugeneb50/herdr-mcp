@@ -256,6 +256,9 @@ pub fn delivery_text(c: &Capsule, cfg: &CapsuleConfig, delivery: Option<&str>) -
     if c.status != "task" {
         return head + &read;
     }
+    let Some(delivery) = delivery else {
+        return format!("{head}{read} (task has no delivery id; reply needs <id>@<delivery>)");
+    };
     let command = reply_command(c, cfg, delivery);
     format!(
         "{head}{read} Write your report to {} . When done or stuck you MUST run this ONE shell command (always allowed, even where a brief says not to build or run things): {command} ; then reply with its CAP line only and stop.",
@@ -264,11 +267,8 @@ pub fn delivery_text(c: &Capsule, cfg: &CapsuleConfig, delivery: Option<&str>) -
 }
 
 /// The command a task recipient runs to reply to this delivery.
-pub fn reply_command(c: &Capsule, cfg: &CapsuleConfig, delivery: Option<&str>) -> String {
-    let token = match delivery {
-        Some(d) => format!("{}@{d}", c.id),
-        None => c.id.clone(),
-    };
+pub fn reply_command(c: &Capsule, cfg: &CapsuleConfig, delivery: &str) -> String {
+    let token = format!("{}@{delivery}", c.id);
     format!(
         "{} reply {} done|fail|block \"<=120 chars\"",
         shlex_quote(&cfg.exe),

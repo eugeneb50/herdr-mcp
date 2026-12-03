@@ -826,11 +826,8 @@ impl QueueService {
             {
                 Fenced::Stale => return Ok(done(Step::Empty)),
                 Fenced::Applied(true) => {
-                    let command = reply_command(
-                        &flight.capsule,
-                        &capsule_config(server),
-                        Some(&flight.delivery),
-                    );
+                    let command =
+                        reply_command(&flight.capsule, &capsule_config(server), &flight.delivery);
                     let text = format!(
                         "Reminder: reply to capsule {} with: {command}",
                         flight.capsule.id
