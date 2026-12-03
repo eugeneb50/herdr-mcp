@@ -654,6 +654,44 @@ impl Queue {
         )
     }
 
+    /// Every mailbox item whose payload has top-level `field` = `value`,
+    /// oldest first, each with its history, read in one snapshot.
+    pub fn mail_items_where(
+        &mut self,
+        field: &'static str,
+        value: &str,
+    ) -> Result<Vec<(Item, Vec<QueueEvent>)>> {
+        let path = format!("$.{field}");
+        let tx = self.conn.transaction()?;
+        let items = query_items(
+            &tx,
+            "SELECT * FROM queue_items WHERE queue GLOB ?1 AND json_extract(payload, ?2) = ?3
+             ORDER BY enqueued_at, seq",
+            params![MAILBOX_GLOB, path, value],
+        )?;
+        let mut out = Vec::with_capacity(items.len());
+        {
+            let mut stmt = tx.prepare(ITEM_EVENTS)?;
+            for item in items {
+                let events = stmt
+                    .query_map([&item.id], read_event)?
+                    .collect::<rusqlite::Result<_>>()?;
+                out.push((item, events));
+            }
+        }
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Append `kind` to an item's history, in any status: a verdict reached
+    /// after the item finished (e.g. a reply verified by the operator).
+    pub fn note(&mut self, id: &str, kind: &str, data: Option<&Value>, now_ms: i64) -> Result<()> {
+        self.write(|tx| {
+            get_item(tx, id)?;
+            event(tx, id, now_ms, kind, data)
+        })
+    }
+
     pub fn get(&self, id: &str) -> Result<Item> {
         get_item(&self.conn, id)
     }
@@ -1104,6 +1142,52 @@ fn validate_name(queue: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mail(queue: &str, payload: serde_json::Value) -> Push {
+        Push {
+            queue: queue.into(),
+            payload: payload.as_object().cloned().unwrap(),
+            dedupe_key: None,
+            coalesce_key: None,
+            requester: None,
+            max_attempts: 1,
+            max_depth: None,
+        }
+    }
+
+    #[test]
+    fn mail_items_where_finds_a_batch_across_mailboxes_and_notes_stick() {
+        let mut q = Queue::open(":memory:").unwrap();
+        q.push(
+            mail("mail-a", serde_json::json!({"id": "x", "batch": "b1"})),
+            1,
+        )
+        .unwrap();
+        q.push(
+            mail("mail-b", serde_json::json!({"id": "y", "batch": "b1"})),
+            2,
+        )
+        .unwrap();
+        q.push(
+            mail("mail-b", serde_json::json!({"id": "z", "batch": "b2"})),
+            3,
+        )
+        .unwrap();
+        q.push(
+            mail("jobs", serde_json::json!({"id": "w", "batch": "b1"})),
+            4,
+        )
+        .unwrap();
+        let found = q.mail_items_where("batch", "b1").unwrap();
+        let ids: Vec<_> = found.iter().map(|(i, _)| i.payload["id"].clone()).collect();
+        assert_eq!(ids, [serde_json::json!("x"), serde_json::json!("y")]);
+        let id = found[0].0.id.clone();
+        q.note(&id, "verified", Some(&serde_json::json!({"exit": 0})), 9)
+            .unwrap();
+        let (_, events) = q.mail_item(&id).unwrap().unwrap();
+        assert_eq!(events.last().unwrap().kind, "verified");
+        assert!(q.note("nope", "verified", None, 9).is_err());
+    }
 
     #[test]
     fn mail_exact_recipient_seeks_the_queue_index() {

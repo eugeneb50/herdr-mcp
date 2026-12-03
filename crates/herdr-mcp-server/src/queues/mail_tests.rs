@@ -1518,3 +1518,119 @@ async fn delivery_text_names_the_configured_work_dir() {
         "{text}"
     );
 }
+
+/// The batch tools end to end through the postman: `mail_send` queues a
+/// task, the postman delivers it, the worker replies, `mail_wait` sees the
+/// batch settle and `mail_verify` re-runs the pinned check on this side.
+#[tokio::test(start_paused = true)]
+async fn a_batch_sent_by_the_tools_is_delivered_replied_and_verified() {
+    use herdr_mcp_api::mail::{MailBatchQuery, MailSendRequest, MailTask};
+    let f = Fixture::new(true).await;
+    // Not under /tmp: capsule refuses temp-dir artifacts.
+    let base = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/tmp");
+    std::fs::create_dir_all(base).unwrap();
+    let scratch = tempfile::tempdir_in(base).unwrap();
+    let work = scratch.path().join("work");
+    let code = scratch.path().join("code");
+    std::fs::create_dir_all(&code).unwrap();
+    std::fs::write(
+        code.join("a.rs"),
+        "fn one() {}\nfn quoted_for_verify() {}\n",
+    )
+    .unwrap();
+    f.setting(MAIL_WORK_DIR, Setting::String(work.display().to_string()));
+    let (_, postman) = fake();
+    let task = |to: &str, name: &str| MailTask {
+        to: to.into(),
+        task: name.into(),
+        summary: format!("research {name}"),
+        brief: Some("Find the quoted function.".into()),
+        ..MailTask::default()
+    };
+    let check = format!(
+        "capsule:check evidence --root {} --min-evidence 1",
+        code.display()
+    );
+    let sent = f
+        .server
+        .queues
+        .mail_send(
+            &f.server,
+            MailSendRequest {
+                tasks: vec![task(LABEL, "alpha"), task("nobody", "beta")],
+                check: Some(check),
+                ..MailSendRequest::default()
+            },
+        )
+        .await
+        .unwrap();
+    let batch = sent.sent.batch.clone();
+    assert_eq!(sent.sent.sent.len(), 2);
+    assert_eq!(sent.not_listed, ["nobody"]);
+
+    f.tick(&postman).await;
+    let (item, _) = f
+        .db()
+        .mail_items_where("batch", &batch)
+        .unwrap()
+        .into_iter()
+        .find(|(i, _)| i.queue == MAILBOX)
+        .unwrap();
+    let delivery = item.delivery.clone().expect("delivered");
+    let capsule = item.payload["id"].as_str().unwrap().to_owned();
+
+    // The worker writes its report and replies, as `capsule reply` would.
+    let worker = herdr_capsule::CapsuleConfig {
+        work: work.clone(),
+        queue_db: f.path(),
+        from: Some(LABEL.into()),
+        herdr: None,
+        workspace: None,
+        pane: None,
+        now: None,
+        ..herdr_capsule::CapsuleConfig::default()
+    };
+    let report = scratch.path().join("alpha-report.md");
+    std::fs::write(&report, "EVIDENCE a.rs:2 \"fn quoted_for_verify\"\n").unwrap();
+    let spec = herdr_capsule::reply_spec(
+        &format!("{capsule}@{delivery}"),
+        "done".into(),
+        "found it".into(),
+        vec![format!("file={}::report", report.display())],
+        &worker,
+    )
+    .unwrap();
+    herdr_capsule::send(spec, &worker).unwrap();
+
+    let query = |timeout_ms| MailBatchQuery {
+        batch: batch.clone(),
+        timeout_ms,
+    };
+    let status = f
+        .server
+        .queues
+        .mail_wait(&f.server, query(Some(0)))
+        .await
+        .unwrap();
+    assert_eq!((status.total, status.replied, status.waiting), (2, 1, 1));
+    assert!(!status.settled, "beta has no pane yet");
+
+    let verified = f
+        .server
+        .queues
+        .mail_verify(&f.server, query(None))
+        .await
+        .unwrap();
+    let verdicts: Vec<_> = verified
+        .checked
+        .iter()
+        .map(|c| (c.task.as_str(), c.verdict.as_str()))
+        .collect();
+    assert_eq!(verdicts, [("alpha", "verified")]);
+    assert_eq!(verified.status.verified, 1);
+    let json = serde_json::to_string(&verified).unwrap();
+    assert!(
+        !json.contains("quoted_for_verify"),
+        "no report text: {json}"
+    );
+}

@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+pub mod batch;
 pub mod builtin;
 pub mod capsule;
 mod check;
