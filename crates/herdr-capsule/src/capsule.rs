@@ -38,6 +38,13 @@ pub struct Capsule {
     pub rollup: Option<Rollup>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
+    /// The batch a task belongs to (sent together, waited on and verified
+    /// together by herdr-mcp's mail tools).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub batch: Option<String>,
+    /// The task capsule this task redoes (its batch counts only the redo).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redo_of: Option<String>,
     pub pane: Option<String>,
     pub at: String,
 }

@@ -1,3 +1,4 @@
+mod batch;
 mod mail;
 mod worker;
 
