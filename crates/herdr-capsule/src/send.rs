@@ -5,7 +5,7 @@ use crate::capsule::{
     Artifact, Capsule, Check, Rollup, artifact, no_control_chars, normalize_summary,
     report_path_parts,
 };
-use crate::check::{check_files, decisive, reply_check_of, run_check};
+use crate::check::{check_files, decisive, reply_check_of, run_any};
 use crate::{CapsuleConfig, Error, Result, Store, fail, py_repr};
 use serde_json::Value;
 use std::{collections::HashSet, fs, io::Write, path::Path};
@@ -303,7 +303,8 @@ pub fn send(spec: SendSpec, cfg: &CapsuleConfig) -> Result<Sent> {
     };
     let mut check_record = None;
     if let Some(cmd) = check_cmd {
-        let (exit, output) = run_check(&cmd, cfg.check_timeout)?;
+        let report = report_of(&arts);
+        let (exit, output) = run_any(&cmd, report.as_deref(), cfg.check_timeout)?;
         let why = decisive(&output.lines().map(str::to_string).collect::<Vec<_>>());
         if spec.status == "done" {
             match crate::Outcome::of_exit(exit) {
@@ -373,6 +374,14 @@ pub fn send(spec: SendSpec, cfg: &CapsuleConfig) -> Result<Sent> {
         capsule: cap,
         warnings,
     })
+}
+
+/// The report a check reads: the artifact noted `report`, else the first file.
+fn report_of(arts: &[Artifact]) -> Option<std::path::PathBuf> {
+    arts.iter()
+        .find(|a| a.kind == "file" && a.note.as_deref() == Some("report"))
+        .or_else(|| arts.iter().find(|a| a.kind == "file"))
+        .map(|a| std::path::PathBuf::from(&a.reference))
 }
 
 fn send_time(cfg: &CapsuleConfig) -> Result<String> {
