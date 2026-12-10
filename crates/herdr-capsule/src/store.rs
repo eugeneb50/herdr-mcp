@@ -115,13 +115,13 @@ impl Store {
         }
         Ok(None)
     }
-    /// The report path recorded by the postman for delivery `delivery` of the
-    /// task capsule `id`, if any.
-    pub fn delivery_report(
+    /// The recorded `delivered` event for `delivery` of task capsule `id`,
+    /// if any. `report` is the path the postman told the agent.
+    pub fn delivery_record(
         &mut self,
         id: &str,
         delivery: &str,
-    ) -> Result<Option<std::path::PathBuf>> {
+    ) -> Result<Option<Option<std::path::PathBuf>>> {
         for (_, events) in self.mail_items(id)? {
             let found = events
                 .iter()
@@ -129,10 +129,9 @@ impl Store {
                 .filter(|e| e.kind == "delivered")
                 .filter_map(|e| e.data.as_ref())
                 .find(|d| d["delivery"] == delivery)
-                .and_then(|d| d["report"].as_str())
-                .map(std::path::PathBuf::from);
-            if found.is_some() {
-                return Ok(found);
+                .map(|d| d["report"].as_str().map(std::path::PathBuf::from));
+            if let Some(report) = found {
+                return Ok(Some(report));
             }
         }
         Ok(None)

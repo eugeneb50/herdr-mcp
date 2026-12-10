@@ -466,7 +466,7 @@ fn a_reply_names_the_delivery_it_answers() {
 
 /// What the postman does when it types a task: claim it and record the
 /// delivery (with its pane) on the item.
-fn mark_delivered(f: &Fixture, to: &str, delivery: &str, pane: &str) {
+fn mark_delivered(f: &Fixture, to: &str, delivery: &str, pane: &str) -> herdr_queue::Lease {
     let mut q = herdr_queue::Queue::open(&f.queue_db).expect("open queue");
     let (_, lease) = q
         .claim(&format!("mail-{to}"), 600_000, 1)
@@ -481,6 +481,52 @@ fn mark_delivered(f: &Fixture, to: &str, delivery: &str, pane: &str) {
         )
         .expect("set delivery");
     assert_eq!(set, herdr_queue::Fenced::Applied(()));
+    lease
+}
+
+#[test]
+fn reply_refuses_bare_id() {
+    let f = Fixture::new();
+    let (cid, _) = f.task_with_check("true");
+    mark_delivered(&f, "builder", "d-1", "w1:p1");
+    let out = f.run(&["reply", &cid, "done", "x"], &[]);
+    assert!(!out.status.success(), "{}", stdout(&out));
+    let err = stderr(&out);
+    assert!(err.contains("<id>@<delivery>"), "{err}");
+    assert!(err.contains(&cid), "{err}");
+}
+
+#[test]
+fn reply_refuses_fabricated_delivery() {
+    let f = Fixture::new();
+    let (cid, _) = f.task_with_check("true");
+    mark_delivered(&f, "builder", "d-real", "w1:p1");
+    let token = format!("{cid}@d-fake");
+    let out = f.run(&["reply", &token, "done", "x"], &[]);
+    assert!(!out.status.success(), "{}", stdout(&out));
+    let err = stderr(&out);
+    assert!(err.contains("no delivered event"), "{err}");
+    assert!(err.contains("d-fake"), "{err}");
+}
+
+#[test]
+fn reply_accepts_real_delivery_once_then_refuses_second() {
+    let f = Fixture::new();
+    let (cid, _) = f.task_with_check("true");
+    mark_delivered(&f, "builder", "d-1", "w1:p1");
+    let report = f.work.join("t1").join(format!("{cid}-report.md"));
+    fs::create_dir_all(report.parent().unwrap()).unwrap();
+    fs::write(&report, "## Verdict\nok\n").unwrap();
+    let token = format!("{cid}@d-1");
+    let first = f.run(&["reply", &token, "done", "ok"], &[]);
+    assert!(first.status.success(), "{}", stderr(&first));
+    let second = f.run(&["reply", &token, "done", "again"], &[]);
+    assert!(!second.status.success(), "{}", stdout(&second));
+    assert!(
+        stderr(&second).contains("already has its reply"),
+        "{}",
+        stderr(&second)
+    );
 }
 
 #[test]
@@ -489,6 +535,7 @@ fn reply_closes_its_task_with_one_short_command() {
     // `reply <id>@<delivery>` takes everything else from the task.
     let f = Fixture::new();
     let (cid, _) = f.task_with_check("true");
+    mark_delivered(&f, "builder", "d-1", "w1:p1");
     let report = f.work.join("t1").join(format!("{cid}-report.md"));
     fs::create_dir_all(report.parent().unwrap()).unwrap();
     fs::write(&report, "all good\n").unwrap();
@@ -514,6 +561,7 @@ fn reply_status_ignores_case() {
     // A model that types DONE must not leave its task open until the deadline.
     let f = Fixture::new();
     let (cid, _) = f.task_with_check("true");
+    mark_delivered(&f, "builder", "d-1", "w1:p1");
     let token = format!("{cid}@d-1");
     let out = f.run(&["reply", &token, "BLOCK", "need", "input"], &[]);
     assert!(out.status.success(), "{}", stderr(&out));
@@ -530,6 +578,7 @@ fn a_delivery_takes_one_reply_even_after_the_lead_read_it() {
     // Agents re-ran their reply 2-3 times; each copy reached the lead as new mail.
     let f = Fixture::new();
     let (cid, _) = f.task_with_check("true");
+    let lease = mark_delivered(&f, "builder", "d-1", "w1:p1");
     let token = format!("{cid}@d-1");
     let out = f.run(&["reply", &token, "block", "need", "input"], &[]);
     assert!(out.status.success(), "{}", stderr(&out));
@@ -568,6 +617,17 @@ fn a_delivery_takes_one_reply_even_after_the_lead_read_it() {
         .count();
     assert_eq!(replies, 1);
     // A new delivery of the same task is a new question and takes its own reply.
+    let mut q = herdr_queue::Queue::open(&f.queue_db).expect("open queue");
+    let set = q
+        .set_delivery(
+            &lease,
+            "d-2",
+            json!({"pane": "w1:p1", "submitted": true}),
+            2,
+        )
+        .expect("set second delivery");
+    assert_eq!(set, herdr_queue::Fenced::Applied(()));
+    drop(q);
     let out = f.run(
         &["reply", &format!("{cid}@d-2"), "block", "still", "stuck"],
         &[],
@@ -579,6 +639,7 @@ fn a_delivery_takes_one_reply_even_after_the_lead_read_it() {
 fn reply_done_without_its_report_says_where_to_write_it() {
     let f = Fixture::new();
     let (cid, _) = f.task_with_check("true");
+    mark_delivered(&f, "builder", "d-1", "w1:p1");
     let token = format!("{cid}@d-1");
     let out = f.run(&["reply", &token, "done", "x"], &[]);
     assert!(!out.status.success());
@@ -734,8 +795,10 @@ sh -c 'printf "%s\n" "$$" >> "$1"; exec sleep 300' sh "$CHECK_PID_FILE" &
 sh -c 'printf "%s\n" "$$" >> "$1"; exec sleep 300' sh "$CHECK_PID_FILE"
 "#,
     );
+    mark_delivered(&f, "builder", "d-1", "w1:p1");
+    let token = format!("{cid}@d-1");
     let reply = f.run_timeout(
-        &["reply", &cid, "fail", "check hung"],
+        &["reply", &token, "fail", "check hung"],
         &[
             ("CAPSULE_CHECK_TIMEOUT_S", "1"),
             ("CHECK_PID_FILE", pids.to_str().unwrap()),
@@ -792,13 +855,15 @@ sh -c 'printf "%s\n" "$$" >> "$1"; exec sleep 300' sh "$CHECK_PID_FILE"
 fn timed_out_check_refuses_done_but_allows_fail() {
     let f = Fixture::new();
     let (cid, _) = f.task_with_check("printf 'warning: check started\\n'; exec sleep 300\n");
+    mark_delivered(&f, "builder", "d-1", "w1:p1");
     let report = f.work.join("t1").join(format!("{cid}-report.md"));
     fs::create_dir_all(report.parent().unwrap()).unwrap();
     fs::write(&report, "Report exists before replying.\n").unwrap();
     let env = [("CAPSULE_CHECK_TIMEOUT_S", "1")];
+    let token = format!("{cid}@d-1");
 
     let done = f
-        .run_timeout(&["reply", &cid, "done", "finished"], &env, 10)
+        .run_timeout(&["reply", &token, "done", "finished"], &env, 10)
         .expect("done reply must finish within the test deadline");
     assert!(!done.status.success());
     let error = stderr(&done);
@@ -808,7 +873,7 @@ fn timed_out_check_refuses_done_but_allows_fail() {
     assert!(f.items("lead", None).is_empty());
 
     let failure = f
-        .run_timeout(&["reply", &cid, "fail", "check hung"], &env, 10)
+        .run_timeout(&["reply", &token, "fail", "check hung"], &env, 10)
         .expect("fail reply must finish within the test deadline");
     assert!(failure.status.success(), "{}", stderr(&failure));
     let replies = f.items("lead", None);

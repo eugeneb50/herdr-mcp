@@ -256,8 +256,13 @@ fn reply_spec(
     cfg: &CapsuleConfig,
 ) -> AppResult<SendSpec> {
     let (id, delivery) = match token.split_once('@') {
-        Some((id, d)) => (id, Some(d.to_string())),
-        None => (token, None),
+        Some((id, d)) if !d.is_empty() => (id, d.to_string()),
+        _ => {
+            return Err(err(format!(
+                "reply needs <id>@<delivery>: copy it from the delivery text (got {})",
+                herdr_capsule::py_repr(token)
+            )));
+        }
     };
     let mut store = Store::open(&cfg.queue_db).context("open queue store")?;
     let task = store.find_capsule(id)?.ok_or_else(|| {
@@ -272,23 +277,21 @@ fn reply_spec(
             task.status
         )));
     }
+    let Some(recorded) = store.delivery_record(&task.id, &delivery)? else {
+        return Err(err(format!(
+            "task {id} has no delivered event for delivery {delivery}; copy <id>@<delivery> from the delivery text"
+        )));
+    };
     // Refuse before the reply check runs; `push_unique` enforces it again in
     // the queue transaction for a reply racing this one.
-    if let Some(d) = delivery.as_deref()
-        && let Some(reply) = store.find_reply(&task.id, d)?
-    {
+    if let Some(reply) = store.find_reply(&task.id, &delivery)? {
         return Err(err(format!(
-            "task {id} delivery {d} already has its reply {}; nothing sent",
+            "task {id} delivery {delivery} already has its reply {}; nothing sent",
             reply.dedupe_key.unwrap_or(reply.id)
         )));
     }
     // The path the postman told the agent wins over this CLI's own work dir.
-    let report = delivery
-        .as_deref()
-        .map(|d| store.delivery_report(&task.id, d))
-        .transpose()?
-        .flatten()
-        .unwrap_or_else(|| herdr_capsule::report_path(cfg, &task.task, &task.id));
+    let report = recorded.unwrap_or_else(|| herdr_capsule::report_path(cfg, &task.task, &task.id));
     if report.is_file() {
         artifact.insert(0, format!("file={}::report", report.display()));
     } else if status == "done" && artifact.is_empty() {
@@ -304,7 +307,7 @@ fn reply_spec(
         summary,
         artifact,
         re: Some(task.id.clone()),
-        delivery,
+        delivery: Some(delivery),
         ..SendSpec::default()
     })
 }
